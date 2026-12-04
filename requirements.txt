@@ -1,0 +1,8 @@
+# Python 3.12 (torch-directml has no wheels for newer Python yet)
+numpy
+torch==2.4.1
+onnx
+onnxruntime
+matplotlib
+# Optional, Windows: train on an AMD / Intel / NVIDIA GPU through DirectML (needs torch 2.4.1 above)
+# pip install torch-directml==0.2.5.dev240914

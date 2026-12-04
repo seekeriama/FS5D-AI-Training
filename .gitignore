@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+# defect libraries and trained models stay on the PC (large, company data)
+data/*
+!data/type_map.example.csv
+models/
+train_log.txt
