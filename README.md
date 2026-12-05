@@ -21,6 +21,27 @@ The training data are defect libraries made with the Library tab of the FS5D Dat
    from pytorch.org, also on Linux), DirectML, Vulkan (the `torchvulkan` package), then the CPU. The first line of
    the output names the device in use.
 
+### Setup on Linux (AMD with ROCm, NVIDIA with CUDA)
+
+In a terminal in this folder:
+
+```bash
+chmod +x setup_linux.sh train.sh && ./setup_linux.sh
+```
+
+The script finds the graphics card (AMD → ROCm, NVIDIA → CUDA, none → CPU; force one with
+`./setup_linux.sh rocm|cuda|cpu`), installs Python with `sudo` (apt or dnf), and makes `.venv` with the newest PyTorch
+build for that card plus the packages of `requirements.txt`. It also:
+
+- AMD: adds you to the `render` and `video` groups (log out and in once afterwards). Radeon RX 6000 cards other than
+  the RX 6800 / 6900 series are run as gfx1030 (`HSA_OVERRIDE_GFX_VERSION=10.3.0`, set by `train.sh`).
+- NVIDIA: installs the driver with `ubuntu-drivers` when none works (Ubuntu; reboot and run the script again), and
+  picks a PyTorch build the driver supports.
+- Ends with a check that prints the card PyTorch sees.
+
+Then train with `./train.sh`, which takes the same options as `train.py` (e.g. `./train.sh --folds 4`). Do not copy
+the Windows `.venv` to Linux.
+
 ## Train a model
 
 1. Copy one or more library folders under `data\`, e.g. `data\Glass defect\library.json` + the `.bin` files.

@@ -20,6 +20,27 @@ lỗi một file `.bin`). Kết quả là một thư mục model, nạp vào ch�
    được cả trên Linux), DirectML, Vulkan (gói `torchvulkan`), cuối cùng là CPU. Dòng đầu tiên khi chạy cho biết thiết
    bị đang dùng.
 
+### Cài đặt trên Linux (AMD dùng ROCm, NVIDIA dùng CUDA)
+
+Mở terminal trong thư mục này:
+
+```bash
+chmod +x setup_linux.sh train.sh && ./setup_linux.sh
+```
+
+Script tự nhận card đồ hoạ (AMD → ROCm, NVIDIA → CUDA, không có → CPU; muốn chọn tay thì chạy
+`./setup_linux.sh rocm|cuda|cpu`), cài Python bằng `sudo` (apt hoặc dnf), rồi tạo `.venv` với bản PyTorch mới nhất cho
+card đó cùng các gói trong `requirements.txt`. Ngoài ra:
+
+- AMD: thêm bạn vào nhóm `render` và `video` (sau đó đăng xuất rồi đăng nhập lại một lần). Card Radeon RX 6000 không
+  thuộc dòng RX 6800 / 6900 được chạy như gfx1030 (`HSA_OVERRIDE_GFX_VERSION=10.3.0`, do `train.sh` đặt).
+- NVIDIA: nếu chưa có driver chạy được thì cài bằng `ubuntu-drivers` (Ubuntu; khởi động lại rồi chạy lại script), và
+  chọn bản PyTorch hợp với driver.
+- Cuối cùng kiểm tra và in tên card mà PyTorch nhận được.
+
+Sau đó huấn luyện bằng `./train.sh`, nhận cùng tuỳ chọn như `train.py` (ví dụ `./train.sh --folds 4`). Không chép
+`.venv` của Windows sang Linux.
+
 ## Huấn luyện model
 
 1. Chép một hoặc nhiều thư mục thư viện vào `data\`, ví dụ `data\Glass defect\library.json` + các file `.bin`.
