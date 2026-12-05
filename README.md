@@ -51,6 +51,7 @@ Options of `train.bat` / `train.py`:
 | `--epochs N` | 30 | Training passes over the data |
 | `--target-precision P` | 0.98 | Precision the thresholds must reach (0.98 = 98% of the accepted suggestions are right) |
 | `--min-count N` | 30 | Types with fewer images are left out (the model never suggests them) |
+| `--batch-size N` | 128 | Images per training step. Lower it (e.g. 32) when the GPU runs out of memory (graphics cards with 2–4 GB) |
 | `--cpu` | | Train on the CPU even when a GPU is available |
 
 ## How the model is checked

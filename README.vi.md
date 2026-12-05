@@ -49,6 +49,7 @@ Tuỳ chọn của `train.bat` / `train.py`:
 | `--epochs N` | 30 | Số lượt huấn luyện qua toàn bộ dữ liệu |
 | `--target-precision P` | 0.98 | Precision mà ngưỡng phải đạt (0.98 = 98% đề xuất được chấp nhận là đúng) |
 | `--min-count N` | 30 | Type có ít ảnh hơn bị bỏ ra (model không bao giờ đề xuất type đó) |
+| `--batch-size N` | 128 | Số ảnh mỗi bước huấn luyện. Giảm xuống (ví dụ 32) khi GPU báo hết bộ nhớ (card đồ hoạ 2–4 GB) |
 | `--cpu` | | Huấn luyện bằng CPU kể cả khi có GPU |
 
 ## Model được kiểm tra như thế nào
