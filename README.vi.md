@@ -16,6 +16,30 @@ lỗi một file `.bin`). Kết quả là một thư mục model, nạp vào ch�
    ONNX, matplotlib).
 3. Tuỳ chọn, để huấn luyện bằng card đồ hoạ trên Windows (AMD, Intel hoặc NVIDIA, qua DirectML): chạy `setup.bat gpu`
    thay cho bước 2. Không có bước này mọi thứ vẫn chạy được bằng CPU, chỉ chậm hơn.
+4. `train.py` chọn thiết bị theo thứ tự: CUDA hoặc ROCm (bản PyTorch cho NVIDIA hoặc AMD, tự cài từ pytorch.org, chạy
+   được cả trên Linux), DirectML, Vulkan (gói `torchvulkan`), cuối cùng là CPU. Dòng đầu tiên khi chạy cho biết thiết
+   bị đang dùng.
+
+### Cài đặt trên Linux (AMD dùng ROCm, NVIDIA dùng CUDA)
+
+Mở terminal trong thư mục này:
+
+```bash
+chmod +x setup_linux.sh train.sh && ./setup_linux.sh
+```
+
+Script tự nhận card đồ hoạ (AMD → ROCm, NVIDIA → CUDA, không có → CPU; muốn chọn tay thì chạy
+`./setup_linux.sh rocm|cuda|cpu`), cài Python bằng `sudo` (apt hoặc dnf), rồi tạo `.venv` với bản PyTorch mới nhất cho
+card đó cùng các gói trong `requirements.txt`. Ngoài ra:
+
+- AMD: thêm bạn vào nhóm `render` và `video` (sau đó đăng xuất rồi đăng nhập lại một lần). Card Radeon RX 6000 không
+  thuộc dòng RX 6800 / 6900 được chạy như gfx1030 (`HSA_OVERRIDE_GFX_VERSION=10.3.0`, do `train.sh` đặt).
+- NVIDIA: nếu chưa có driver chạy được thì cài bằng `ubuntu-drivers` (Ubuntu; khởi động lại rồi chạy lại script), và
+  chọn bản PyTorch hợp với driver.
+- Cuối cùng kiểm tra và in tên card mà PyTorch nhận được.
+
+Sau đó huấn luyện bằng `./train.sh`, nhận cùng tuỳ chọn như `train.py` (ví dụ `./train.sh --folds 4`). Không chép
+`.venv` của Windows sang Linux.
 
 ## Huấn luyện model
 
@@ -49,6 +73,8 @@ Tuỳ chọn của `train.bat` / `train.py`:
 | `--epochs N` | 30 | Số lượt huấn luyện qua toàn bộ dữ liệu |
 | `--target-precision P` | 0.98 | Precision mà ngưỡng phải đạt (0.98 = 98% đề xuất được chấp nhận là đúng) |
 | `--min-count N` | 30 | Type có ít ảnh hơn bị bỏ ra (model không bao giờ đề xuất type đó) |
+| `--batch-size N` | 128 | Số ảnh mỗi bước huấn luyện. Giảm xuống (ví dụ 32) khi GPU báo hết bộ nhớ (card đồ hoạ 2–4 GB) |
+| `--folds N` | 0 | Số lượt kiểm tra chéo: gộp các period thành N nhóm có số ảnh gần bằng nhau (0 = mỗi period một lượt). `--folds 4 --epochs 20` nhanh hơn khoảng 3 lần mà precision gần như không đổi |
 | `--cpu` | | Huấn luyện bằng CPU kể cả khi có GPU |
 
 ## Model được kiểm tra như thế nào

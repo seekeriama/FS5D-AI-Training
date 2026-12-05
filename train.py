@@ -165,14 +165,13 @@ def augment(xb):
     return (out - bg) * gain + bg
 
 
-def train_model(X, S, y, k, epochs, dev, log=""):
+def train_model(X, S, y, k, epochs, dev, bs=128, log=""):
     torch.manual_seed(0)
     np.random.seed(0)
     net = Net(k).to(dev)
     cnt = np.bincount(y, minlength=k).astype(np.float32)
     w = torch.tensor((cnt.max() / np.maximum(cnt, 1)) ** 0.5, device=dev)
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4, foreach=False)
-    bs = 128
     steps = epochs * ((len(y) + bs - 1) // bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=steps)
     Xt, St, yt = torch.from_numpy(X), torch.from_numpy(S), torch.from_numpy(y)
@@ -196,11 +195,11 @@ def train_model(X, S, y, k, epochs, dev, log=""):
 
 
 @torch.no_grad()
-def predict(net, X, S, dev):
+def predict(net, X, S, dev, bs=256):
     net.eval()
     out = []
-    for i in range(0, len(X), 256):
-        out.append(torch.softmax(net(torch.from_numpy(X[i:i + 256]).to(dev).float(), torch.from_numpy(S[i:i + 256]).to(dev)), 1).cpu().numpy())
+    for i in range(0, len(X), bs):
+        out.append(torch.softmax(net(torch.from_numpy(X[i:i + bs]).to(dev).float(), torch.from_numpy(S[i:i + bs]).to(dev)), 1).cpu().numpy())
     return np.concatenate(out)
 
 
@@ -383,17 +382,35 @@ def main():
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--target-precision", type=float, default=0.98)
     ap.add_argument("--min-count", type=int, default=30)
+    ap.add_argument("--batch-size", type=int, default=128,
+                    help="images per training step; lower it (e.g. 32) when the GPU runs out of memory")
+    ap.add_argument("--folds", type=int, default=0,
+                    help="cross-validation folds; the periods are grouped into this many folds of about the same size "
+                         "(0 = one fold per period). Fewer folds train faster")
     ap.add_argument("--cpu", action="store_true")
     a = ap.parse_args()
+    if a.batch_size < 1:
+        ap.error("--batch-size must be at least 1")
+    if a.folds < 0 or a.folds == 1:
+        ap.error("--folds must be 0 or at least 2")
     if a.cpu:
         dev = torch.device("cpu")
+    elif torch.cuda.is_available():
+        # NVIDIA (CUDA build of PyTorch) or AMD (ROCm build: same torch.cuda API, torch.version.hip is set)
+        dev = torch.device("cuda")
+        print(f"GPU ({'ROCm' if torch.version.hip else 'CUDA'}):", torch.cuda.get_device_name(0))
     else:
         try:
             import torch_directml
             dev = torch_directml.device()
-            print("GPU:", torch_directml.device_name(0))
+            print("GPU (DirectML):", torch_directml.device_name(0))
         except Exception:
-            dev = torch.device("cpu")
+            try:
+                import torchvulkan  # noqa: F401  (registers the "vulkan" device)
+                dev = torch.device("vulkan")
+                print("GPU (Vulkan):", torch.vulkan.get_device_name(0))
+            except Exception:
+                dev = torch.device("cpu")
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
     out = os.path.join(ROOT, "models", stamp)
     os.makedirs(out, exist_ok=True)
@@ -404,17 +421,22 @@ def main():
         sys.exit("need defects from at least 2 periods for the cross-validation")
     per = np.array([periods.index(r["period"]) for r in rows])
 
-    # 1. cross-validation by period
+    # 1. cross-validation by period: whole periods are held out, largest periods spread first over the folds
+    nf = len(periods) if a.folds == 0 else min(a.folds, len(periods))
+    groups = [[] for _ in range(nf)]
+    size = np.bincount(per, minlength=len(periods))
+    for i in sorted(range(len(periods)), key=lambda i: (-size[i], periods[i])):
+        min(groups, key=lambda g: sum(size[j] for j in g)).append(i)
     prob = np.zeros((len(y), k), np.float32)
-    for f, p in enumerate(periods):
-        te = per == f
-        print(f"fold {f + 1}/{len(periods)}: test period {p} ({te.sum()} images)", flush=True)
-        net = train_model(X[~te], S[~te], y[~te], k, a.epochs, dev, log=f"fold {f + 1}")
-        prob[te] = predict(net, X[te], S[te], dev)
+    for f, g in enumerate(groups):
+        te = np.isin(per, g)
+        print(f"fold {f + 1}/{nf}: test period {', '.join(periods[i] for i in sorted(g))} ({te.sum()} images)", flush=True)
+        net = train_model(X[~te], S[~te], y[~te], k, a.epochs, dev, a.batch_size, log=f"fold {f + 1}")
+        prob[te] = predict(net, X[te], S[te], dev, a.batch_size)
 
     # 2. final model on everything
     print("final model on all images", flush=True)
-    net = train_model(X, S, y, k, a.epochs, dev, log="final")
+    net = train_model(X, S, y, k, a.epochs, dev, a.batch_size, log="final")
     net = net.to("cpu").eval()
     torch.onnx.export(Exported(net), (torch.zeros(1, CHANNELS, CROP, CROP), torch.zeros(1, 2)), os.path.join(out, "defect_model.onnx"),
                       input_names=["image", "size"], output_names=["prob"],
@@ -439,11 +461,21 @@ def main():
                    size="float32 [N,2]: ln(width px) - 4.5, ln(height px) - 4.5 of the whole defect image"),
         output="prob float32 [N, classes] (softmax)",
         images_per_class=dict(counts), left_out_types=dropped, periods=periods,
-        libraries=[os.path.relpath(l, a.data) for l in libs], type_map=tmap, epochs=a.epochs)
+        libraries=[os.path.relpath(l, a.data) for l in libs], type_map=tmap, epochs=a.epochs, folds=nf,
+        batch_size=a.batch_size)
     with open(os.path.join(out, "model.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
     print(f"done: {out}\nprecision {prec * 100:.1f}%, coverage {cov * 100:.1f}%")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        if "memory" not in str(e).lower():
+            raise
+        sys.exit(f"\n{e}\n\n"
+                 "Card đồ hoạ không đủ bộ nhớ: chạy lại với --batch-size nhỏ hơn (ví dụ train.bat --batch-size 32),\n"
+                 "hoặc huấn luyện bằng CPU: train.bat --cpu\n"
+                 "The graphics card ran out of memory: run again with a smaller --batch-size\n"
+                 "(e.g. train.bat --batch-size 32), or train on the CPU: train.bat --cpu")

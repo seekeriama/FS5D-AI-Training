@@ -17,6 +17,30 @@ The training data are defect libraries made with the Library tab of the FS5D Dat
    `requirements.txt` (PyTorch for the CPU, ONNX, matplotlib).
 3. Optional, to train on a graphics card under Windows (AMD, Intel or NVIDIA, through DirectML): run
    `setup.bat gpu` instead. Without it everything still works on the CPU, only slower.
+4. `train.py` picks the device in this order: CUDA or ROCm (a PyTorch build for NVIDIA or AMD, installed by hand
+   from pytorch.org, also on Linux), DirectML, Vulkan (the `torchvulkan` package), then the CPU. The first line of
+   the output names the device in use.
+
+### Setup on Linux (AMD with ROCm, NVIDIA with CUDA)
+
+In a terminal in this folder:
+
+```bash
+chmod +x setup_linux.sh train.sh && ./setup_linux.sh
+```
+
+The script finds the graphics card (AMD → ROCm, NVIDIA → CUDA, none → CPU; force one with
+`./setup_linux.sh rocm|cuda|cpu`), installs Python with `sudo` (apt or dnf), and makes `.venv` with the newest PyTorch
+build for that card plus the packages of `requirements.txt`. It also:
+
+- AMD: adds you to the `render` and `video` groups (log out and in once afterwards). Radeon RX 6000 cards other than
+  the RX 6800 / 6900 series are run as gfx1030 (`HSA_OVERRIDE_GFX_VERSION=10.3.0`, set by `train.sh`).
+- NVIDIA: installs the driver with `ubuntu-drivers` when none works (Ubuntu; reboot and run the script again), and
+  picks a PyTorch build the driver supports.
+- Ends with a check that prints the card PyTorch sees.
+
+Then train with `./train.sh`, which takes the same options as `train.py` (e.g. `./train.sh --folds 4`). Do not copy
+the Windows `.venv` to Linux.
 
 ## Train a model
 
@@ -51,6 +75,8 @@ Options of `train.bat` / `train.py`:
 | `--epochs N` | 30 | Training passes over the data |
 | `--target-precision P` | 0.98 | Precision the thresholds must reach (0.98 = 98% of the accepted suggestions are right) |
 | `--min-count N` | 30 | Types with fewer images are left out (the model never suggests them) |
+| `--batch-size N` | 128 | Images per training step. Lower it (e.g. 32) when the GPU runs out of memory (graphics cards with 2–4 GB) |
+| `--folds N` | 0 | Cross-validation folds: the periods are grouped into N folds of about the same size (0 = one fold per period). `--folds 4 --epochs 20` trains about 3 times faster with nearly the same precision |
 | `--cpu` | | Train on the CPU even when a GPU is available |
 
 ## How the model is checked
