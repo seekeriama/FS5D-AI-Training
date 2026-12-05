@@ -384,19 +384,33 @@ def main():
     ap.add_argument("--min-count", type=int, default=30)
     ap.add_argument("--batch-size", type=int, default=128,
                     help="images per training step; lower it (e.g. 32) when the GPU runs out of memory")
+    ap.add_argument("--folds", type=int, default=0,
+                    help="cross-validation folds; the periods are grouped into this many folds of about the same size "
+                         "(0 = one fold per period). Fewer folds train faster")
     ap.add_argument("--cpu", action="store_true")
     a = ap.parse_args()
     if a.batch_size < 1:
         ap.error("--batch-size must be at least 1")
+    if a.folds < 0 or a.folds == 1:
+        ap.error("--folds must be 0 or at least 2")
     if a.cpu:
         dev = torch.device("cpu")
+    elif torch.cuda.is_available():
+        # NVIDIA (CUDA build of PyTorch) or AMD (ROCm build: same torch.cuda API, torch.version.hip is set)
+        dev = torch.device("cuda")
+        print(f"GPU ({'ROCm' if torch.version.hip else 'CUDA'}):", torch.cuda.get_device_name(0))
     else:
         try:
             import torch_directml
             dev = torch_directml.device()
-            print("GPU:", torch_directml.device_name(0))
+            print("GPU (DirectML):", torch_directml.device_name(0))
         except Exception:
-            dev = torch.device("cpu")
+            try:
+                import torchvulkan  # noqa: F401  (registers the "vulkan" device)
+                dev = torch.device("vulkan")
+                print("GPU (Vulkan):", torch.vulkan.get_device_name(0))
+            except Exception:
+                dev = torch.device("cpu")
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M")
     out = os.path.join(ROOT, "models", stamp)
     os.makedirs(out, exist_ok=True)
@@ -407,11 +421,16 @@ def main():
         sys.exit("need defects from at least 2 periods for the cross-validation")
     per = np.array([periods.index(r["period"]) for r in rows])
 
-    # 1. cross-validation by period
+    # 1. cross-validation by period: whole periods are held out, largest periods spread first over the folds
+    nf = len(periods) if a.folds == 0 else min(a.folds, len(periods))
+    groups = [[] for _ in range(nf)]
+    size = np.bincount(per, minlength=len(periods))
+    for i in sorted(range(len(periods)), key=lambda i: (-size[i], periods[i])):
+        min(groups, key=lambda g: sum(size[j] for j in g)).append(i)
     prob = np.zeros((len(y), k), np.float32)
-    for f, p in enumerate(periods):
-        te = per == f
-        print(f"fold {f + 1}/{len(periods)}: test period {p} ({te.sum()} images)", flush=True)
+    for f, g in enumerate(groups):
+        te = np.isin(per, g)
+        print(f"fold {f + 1}/{nf}: test period {', '.join(periods[i] for i in sorted(g))} ({te.sum()} images)", flush=True)
         net = train_model(X[~te], S[~te], y[~te], k, a.epochs, dev, a.batch_size, log=f"fold {f + 1}")
         prob[te] = predict(net, X[te], S[te], dev, a.batch_size)
 
@@ -442,7 +461,7 @@ def main():
                    size="float32 [N,2]: ln(width px) - 4.5, ln(height px) - 4.5 of the whole defect image"),
         output="prob float32 [N, classes] (softmax)",
         images_per_class=dict(counts), left_out_types=dropped, periods=periods,
-        libraries=[os.path.relpath(l, a.data) for l in libs], type_map=tmap, epochs=a.epochs,
+        libraries=[os.path.relpath(l, a.data) for l in libs], type_map=tmap, epochs=a.epochs, folds=nf,
         batch_size=a.batch_size)
     with open(os.path.join(out, "model.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)

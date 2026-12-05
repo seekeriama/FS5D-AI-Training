@@ -16,6 +16,9 @@ lỗi một file `.bin`). Kết quả là một thư mục model, nạp vào ch�
    ONNX, matplotlib).
 3. Tuỳ chọn, để huấn luyện bằng card đồ hoạ trên Windows (AMD, Intel hoặc NVIDIA, qua DirectML): chạy `setup.bat gpu`
    thay cho bước 2. Không có bước này mọi thứ vẫn chạy được bằng CPU, chỉ chậm hơn.
+4. `train.py` chọn thiết bị theo thứ tự: CUDA hoặc ROCm (bản PyTorch cho NVIDIA hoặc AMD, tự cài từ pytorch.org, chạy
+   được cả trên Linux), DirectML, Vulkan (gói `torchvulkan`), cuối cùng là CPU. Dòng đầu tiên khi chạy cho biết thiết
+   bị đang dùng.
 
 ## Huấn luyện model
 
@@ -50,6 +53,7 @@ Tuỳ chọn của `train.bat` / `train.py`:
 | `--target-precision P` | 0.98 | Precision mà ngưỡng phải đạt (0.98 = 98% đề xuất được chấp nhận là đúng) |
 | `--min-count N` | 30 | Type có ít ảnh hơn bị bỏ ra (model không bao giờ đề xuất type đó) |
 | `--batch-size N` | 128 | Số ảnh mỗi bước huấn luyện. Giảm xuống (ví dụ 32) khi GPU báo hết bộ nhớ (card đồ hoạ 2–4 GB) |
+| `--folds N` | 0 | Số lượt kiểm tra chéo: gộp các period thành N nhóm có số ảnh gần bằng nhau (0 = mỗi period một lượt). `--folds 4 --epochs 20` nhanh hơn khoảng 3 lần mà precision gần như không đổi |
 | `--cpu` | | Huấn luyện bằng CPU kể cả khi có GPU |
 
 ## Model được kiểm tra như thế nào
